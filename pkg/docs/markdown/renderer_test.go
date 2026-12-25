@@ -160,3 +160,22 @@ func TestRendererRender(t *testing.T) {
 		})
 	}
 }
+
+func TestRendererOSC8Hyperlinks(t *testing.T) {
+	doc, err := markdown.Parse([]byte("See [the docs](https://docs.stripe.com) for details."))
+	require.NoError(t, err)
+
+	linked, err := markdown.NewRenderer(markdown.WithStyle("notty"))
+	require.NoError(t, err)
+	out, err := linked.Render(doc)
+	require.NoError(t, err)
+	assert.Contains(t, out, "\x1b]8;", "hyperlinks are kept by default")
+
+	plain, err := markdown.NewRenderer(markdown.WithStyle("notty"), markdown.WithOSC8Hyperlinks(false))
+	require.NoError(t, err)
+	out, err = plain.Render(doc)
+	require.NoError(t, err)
+	assert.NotContains(t, out, "\x1b]8;", "hyperlinks are stripped when disabled")
+	assert.Contains(t, out, "the docs")
+	assert.Contains(t, out, "https://docs.stripe.com")
+}

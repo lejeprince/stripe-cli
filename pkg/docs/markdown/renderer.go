@@ -3,6 +3,7 @@ package markdown
 import (
 	"fmt"
 	"os"
+	"regexp"
 	"strings"
 
 	"charm.land/glamour/v2"
@@ -10,6 +11,9 @@ import (
 	"charm.land/lipgloss/v2"
 	"github.com/acarl005/stripansi"
 )
+
+// osc8SequenceRe matches OSC 8 hyperlink sequences, BEL- or ST-terminated.
+var osc8SequenceRe = regexp.MustCompile("\x1b\\]8;[^\x1b\x07]*(?:\x07|\x1b\\\\)")
 
 const (
 	defaultWordWrap = 140
@@ -79,8 +83,16 @@ func WithWordWrap(width int) RendererOption {
 	return func(r *rendererConfig) { r.wordWrap = width }
 }
 
+// WithOSC8Hyperlinks controls whether rendered output keeps OSC 8 hyperlink
+// sequences. They are kept by default; disable them when the output is piped
+// or otherwise not shown on a terminal.
+func WithOSC8Hyperlinks(enabled bool) RendererOption {
+	return func(r *rendererConfig) { r.osc8Hyperlinks = &enabled }
+}
+
 type glamourRenderer struct {
-	tr *glamour.TermRenderer
+	tr             *glamour.TermRenderer
+	osc8Hyperlinks bool
 }
 
 // NewRenderer constructs a Renderer backed by glamour with sensible defaults
@@ -112,7 +124,11 @@ func NewRenderer(opts ...RendererOption) (Renderer, error) {
 	if err != nil {
 		return nil, fmt.Errorf("creating term renderer: %w", err)
 	}
-	return &glamourRenderer{tr: tr}, nil
+	osc8Hyperlinks := true
+	if cfg.osc8Hyperlinks != nil {
+		osc8Hyperlinks = *cfg.osc8Hyperlinks
+	}
+	return &glamourRenderer{tr: tr, osc8Hyperlinks: osc8Hyperlinks}, nil
 }
 
 // Render renders doc to a terminal-styled string using glamour.
@@ -121,14 +137,18 @@ func (r *glamourRenderer) Render(doc *Document) (string, error) {
 	if err != nil {
 		return "", fmt.Errorf("rendering markdown: %w", err)
 	}
+	if !r.osc8Hyperlinks {
+		out = osc8SequenceRe.ReplaceAllString(out, "")
+	}
 	return out, nil
 }
 
 // rendererConfig holds options accumulated before the TermRenderer is built.
 type rendererConfig struct {
-	style       string
-	styleConfig *ansi.StyleConfig
-	wordWrap    int
+	style          string
+	styleConfig    *ansi.StyleConfig
+	wordWrap       int
+	osc8Hyperlinks *bool
 }
 
 // RendererOption configures a Renderer created by NewRenderer.

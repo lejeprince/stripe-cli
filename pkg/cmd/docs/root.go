@@ -185,17 +185,25 @@ func (r *RootCommand) initRenderer() {
 		return
 	}
 	var opts []markdown.RendererOption
-	switch r.color() {
-	case colorValueOff:
+	_, noColor := os.LookupEnv("NO_COLOR")
+	agent := useragent.DetectAIAgent(os.Getenv) != ""
+	colorOff := r.color() == colorValueOff || noColor
+	switch {
+	case colorOff:
 		opts = append(opts, markdown.WithStyle("notty"))
-	case "on":
+	case r.color() == "on":
 		opts = append(opts, r.markdownStyle())
 	default:
-		if useragent.DetectAIAgent(os.Getenv) != "" {
+		if agent {
 			opts = append(opts, markdown.WithStyle("notty"))
 		} else {
 			opts = append(opts, r.markdownStyle())
 		}
+	}
+	// Glamour writes OSC 8 hyperlinks even in the notty style; keep them out
+	// of piped output and agent captures, where the escapes are just noise.
+	if colorOff || agent || !term.IsTerminal(int(os.Stdout.Fd())) {
+		opts = append(opts, markdown.WithOSC8Hyperlinks(false))
 	}
 	r.rendererOpts = opts
 	r.renderer, _ = markdown.NewRenderer(opts...)
